@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session delete & recycle bin",
+    "description": "Adds a delete action to every session row menu. Deleted sessions move to an on-disk recycle bin that can be restored or purged from a sidebar panel."
+  }
+}

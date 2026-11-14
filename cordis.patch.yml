@@ -1,0 +1,5 @@
+# dsh-session-delete — 会话删除 + 会话回收站（npm 包名 @local/dsh-session-delete）。
+# Host 半注册 /api/dsh-session-delete/* 路由；包声明 dsh.client 提供浏览器侧菜单项与回收站面板。
+- insert:
+    - id: session-delete
+      name: '@local/dsh-session-delete'
