@@ -100,8 +100,15 @@ index.js            Host 半：/api/dsh-session-delete 五条路由、文件搬�
 client.js           浏览器半：菜单项、确认框、回收站图标与主面板
 locale/zh.json      插件列表里的中文名与说明
 locale/en.json      同上，英文
-icon.svg            插件图标
+icon.svg            插件图标（宿主面板用，矢量）
+assets/icon-180.png 插件市场卡片图标（180×180 位图，市场只收位图）
 ```
+
+## 上架插件市场
+
+`dsh-market` 的条目文件放在 `awesome-dsh-plugin` 仓库的
+`data/plugins/<owner>__<repo>.yml`，本仓库对应的内容见
+[`market/CSH215__dsh-session-delete.yml`](market/CSH215__dsh-session-delete.yml)。
 
 ## License
 
