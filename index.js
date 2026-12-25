@@ -15,6 +15,7 @@ import { promises as fsp } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 
 const name = 'dsh-session-delete'
 const inject = ['webServer']
@@ -41,6 +42,12 @@ function message(locale) {
         notFound: '会话不存在或已被删除',
         running: '会话正在进行中，无法执行删除！',
         failed: '删除失败',
+        moveRunning: '会话正在进行中，请先停止后再移动。',
+        moveFailed: '移动失败',
+        noWorkspace: '没有可用的目标工作区',
+        sameWorkspace: '会话已经在这个工作区里',
+        workspaceNotFound: '目标工作区不存在',
+        targetExists: '目标工作区里已存在同名会话目录',
         listFailed: '读取回收站失败',
         restoreFailed: '恢复失败',
         purgeFailed: '彻底删除失败',
@@ -54,6 +61,12 @@ function message(locale) {
         notFound: 'session not found or already deleted',
         running: 'This session is running and cannot be deleted.',
         failed: 'delete failed',
+        moveRunning: 'This session is running; stop it before moving.',
+        moveFailed: 'move failed',
+        noWorkspace: 'no target workspace is available',
+        sameWorkspace: 'the session is already in this workspace',
+        workspaceNotFound: 'target workspace not found',
+        targetExists: 'target workspace already holds a session directory with this id',
         listFailed: 'failed to read the recycle bin',
         restoreFailed: 'restore failed',
         purgeFailed: 'permanent delete failed',
@@ -532,6 +545,201 @@ async function handleEmpty() {
   return { status: 200, body: { ok: true } }
 }
 
+/** Same directory-key derivation as @deepseek-ai/dsh-session-persistence-jsonl. */
+function projectKey(cwd) {
+  let readable = ''
+  let separatorRun = false
+  for (let i = 0; i < cwd.length; i += 1) {
+    const code = cwd.charCodeAt(i)
+    const ch = String.fromCharCode(code)
+    if (ch === '/' || ch === '\\' || ch === ':') {
+      if (!separatorRun) readable += '-'
+      separatorRun = true
+    } else if (ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)) {
+      readable += ch
+      separatorRun = false
+    } else {
+      readable += '~' + code.toString(16).toUpperCase().padStart(4, '0')
+      separatorRun = false
+    }
+  }
+  const slug = readable.replace(/^-+/, '') || 'root'
+  return `--${slug.slice(0, 251)}--`
+}
+
+/** Byte offset just past the first Zstandard frame (the header frame). */
+function firstFrameEnd(buffer) {
+  if (buffer.length < 9 || buffer.readUInt32LE(0) !== 0xFD2FB528) {
+    throw new Error('session log is not a Zstandard frame')
+  }
+  let pos = 4
+  const descriptor = buffer[pos]
+  pos += 1
+  const sizeFlag = descriptor >>> 6
+  const singleSegment = (descriptor & 0x20) !== 0
+  const checksum = (descriptor & 0x04) !== 0
+  const dictFlag = descriptor & 3
+  const dictBytes = dictFlag === 3 ? 4 : dictFlag
+  const sizeBytes = sizeFlag === 0 ? (singleSegment ? 1 : 0) : 1 << sizeFlag
+  pos += (singleSegment ? 0 : 1) + dictBytes + sizeBytes
+  for (;;) {
+    const prefix = buffer.readUIntLE(pos, 3)
+    pos += 3
+    const last = prefix & 1
+    const type = (prefix >>> 1) & 3
+    const size = prefix >>> 3
+    if (type === 3) throw new Error('session log has a reserved block type')
+    pos += type === 1 ? 1 : size
+    if (last) break
+  }
+  if (checksum) pos += 4
+  return pos
+}
+
+function readLogHeaderSync(buffer) {
+  const end = firstFrameEnd(buffer)
+  const text = zstdDecompressSync(buffer.subarray(0, end)).toString('utf8')
+  const newline = text.indexOf('\n')
+  const line = newline === -1 ? text : text.slice(0, newline)
+  const header = JSON.parse(line)
+  if (header === null || typeof header !== 'object' || header.type !== 'session') {
+    throw new Error('session log does not start with a session header')
+  }
+  return { end, header }
+}
+
+/** Rewrite only the `cwd` field of the header frame; every other byte stays as it was. */
+async function rewriteHeaderCwd(logPath, cwd) {
+  const buffer = await fsp.readFile(logPath)
+  const { end, header } = readLogHeaderSync(buffer)
+  const text = zstdDecompressSync(buffer.subarray(0, end)).toString('utf8')
+  const newline = text.indexOf('\n')
+  const rest = newline === -1 ? '\n' : text.slice(newline)
+  const nextHeader = { ...header, cwd }
+  const line = JSON.stringify(nextHeader) + rest
+  const frame = zstdCompressSync(Buffer.from(line, 'utf8'))
+  const temp = `${logPath}.move-${process.pid}.tmp`
+  await fsp.writeFile(temp, Buffer.concat([frame, buffer.subarray(end)]))
+  await fsp.rename(temp, logPath)
+  return header
+}
+
+function listWorkspacesFor(ctx, sessionId) {
+  const registry = ctx.get('workspaceRegistry')
+  if (registry === undefined) return undefined
+  const items = []
+  for (const workspace of registry.list()) {
+    items.push({
+      id: workspace.id,
+      title: workspace.title || path.basename(workspace.path || '') || String(workspace.id),
+      path: workspace.path,
+      current: sessionId !== '' && workspace.sessionIds.includes(sessionId),
+    })
+  }
+  return items
+}
+
+async function handleMove(ctx, payload, locale) {
+  const dictionary = message(locale)
+  const sessionId = String(payload.sessionId || '')
+  const targetId = String(payload.targetWorkspaceId || '')
+  if (!SESSION_ID_PATTERN.test(sessionId)) {
+    return { status: 400, body: { ok: false, code: 'invalid-session-id', message: dictionary.badSessionId } }
+  }
+  const registry = ctx.get('workspaceRegistry')
+  if (registry === undefined) {
+    return { status: 503, body: { ok: false, code: 'no-workspace-registry', message: dictionary.noWorkspace } }
+  }
+  const target = targetId !== '' ? registry.get(targetId) : undefined
+  if (target === undefined) {
+    return { status: 404, body: { ok: false, code: 'workspace-not-found', message: dictionary.workspaceNotFound } }
+  }
+  const targetTitle = target.title || path.basename(target.path || '') || targetId
+  if (target.sessionIds.includes(sessionId)) {
+    return { status: 200, body: { ok: true, already: true, target: { id: target.id, title: targetTitle } } }
+  }
+  const agents = ctx.get('agents')
+  const live = agents !== undefined ? agents.get(sessionId) : undefined
+  if (live !== undefined && live.status === 'running') {
+    return { status: 409, body: { ok: false, code: 'session-running', message: dictionary.moveRunning } }
+  }
+  const logPath = await resolveLogPath(ctx, sessionId)
+  if (logPath === undefined) {
+    return { status: 404, body: { ok: false, code: 'session-not-found', message: dictionary.notFound } }
+  }
+  const logDir = path.dirname(logPath)
+  const targetPath = target.path
+  const targetDir = path.join(dshHome(), 'sessions', projectKey(targetPath), sessionId)
+  if (path.resolve(logDir).toLowerCase() !== path.resolve(targetDir).toLowerCase() && await exists(targetDir)) {
+    return { status: 409, body: { ok: false, code: 'target-exists', message: dictionary.targetExists } }
+  }
+  // Remember who showed this session before the header changes: the getter
+  // filters by header cwd, so after indexing the target the old rows vanish.
+  const previousMembers = registry.list().filter((workspace) => workspace.sessionIds.includes(sessionId))
+
+  const originalHeader = readLogHeaderSync(await fsp.readFile(logPath)).header
+  const mustRewrite = originalHeader.cwd !== targetPath
+  const announced = announceRemoval(ctx, sessionId)
+  if (announced) await delay(60)
+
+  let moved = false
+  let rewrote = false
+  try {
+    if (mustRewrite) {
+      await rewriteHeaderCwd(logPath, targetPath)
+      rewrote = true
+    }
+    if (path.resolve(logDir).toLowerCase() !== path.resolve(targetDir).toLowerCase()) {
+      await moveIfPresent(logDir, targetDir)
+      moved = true
+    }
+    const newHeader = { ...originalHeader, cwd: targetPath }
+    try {
+      if (typeof registry.indexHeaders === 'function') await registry.indexHeaders([newHeader])
+    } catch {
+      // fall through to the direct map update below
+    }
+    if (registry.headers !== undefined) registry.headers.set(sessionId, newHeader)
+    if (registry.sessionPaths !== undefined) registry.sessionPaths.set(sessionId, targetPath)
+    if (registry.missingSessionPaths !== undefined) registry.missingSessionPaths.delete(sessionId)
+    if (registry.invalidSessionPaths !== undefined) registry.invalidSessionPaths.delete(sessionId)
+
+    for (const workspace of previousMembers) {
+      if (workspace.id === target.id) continue
+      try {
+        await workspace.detachSession(sessionId)
+      } catch {
+        // a removed member is fine
+      }
+    }
+    await target.attachSession(sessionId)
+    try {
+      if (typeof registry.unarchiveSession === 'function') await registry.unarchiveSession(sessionId)
+    } catch {
+      // archiving is only a view filter
+    }
+  } catch (error) {
+    // Put the files back exactly where they were so a failed move is not data loss.
+    try {
+      if (moved) await moveIfPresent(targetDir, logDir)
+      if (rewrote) await rewriteHeaderCwd(path.join(moved ? logDir : logDir, path.basename(logPath)), originalHeader.cwd)
+      const restored = { ...originalHeader }
+      if (registry.headers !== undefined) registry.headers.set(sessionId, restored)
+      if (registry.sessionPaths !== undefined) {
+        if (originalHeader.cwd !== undefined) registry.sessionPaths.set(sessionId, originalHeader.cwd)
+        else registry.sessionPaths.delete(sessionId)
+      }
+    } catch {
+      // rollback is best effort; report the original failure below
+    }
+    return {
+      status: 500,
+      body: { ok: false, code: 'move-failed', message: `${dictionary.moveFailed}: ${error instanceof Error ? error.message : String(error)}` },
+    }
+  }
+  return { status: 200, body: { ok: true, target: { id: target.id, title: targetTitle } } }
+}
+
 function apply(ctx) {
   const bindHost = typeof ctx.webServer?.host === 'string' ? ctx.webServer.host : ''
 
@@ -556,6 +764,13 @@ function apply(ctx) {
             }
           }
 
+          if (route === '/workspaces' && (req.method === 'GET' || req.method === 'HEAD')) {
+            const sessionId = String(url.searchParams.get('sessionId') || '')
+            const items = listWorkspacesFor(ctx, SESSION_ID_PATTERN.test(sessionId) ? sessionId : '')
+            if (items === undefined) return sendJson(res, 503, { ok: false, code: 'no-workspace-registry', message: dictionary.noWorkspace })
+            return sendJson(res, 200, { ok: true, items })
+          }
+
           if (req.method !== 'POST') {
             return sendJson(res, 405, { ok: false, code: 'method', message: dictionary.method })
           }
@@ -572,6 +787,7 @@ function apply(ctx) {
           try {
             let outcome
             if (route === '/delete') outcome = await handleDelete(ctx, payload)
+            else if (route === '/move') outcome = await handleMove(ctx, payload, requestLocale(req))
             else if (route === '/restore') outcome = await handleRestore(ctx, payload)
             else if (route === '/purge') outcome = await handlePurge(payload)
             else if (route === '/empty') outcome = await handleEmpty()
@@ -597,4 +813,4 @@ function apply(ctx) {
   }, 'dsh-session-delete: trash root')
 }
 
-export { name, inject, apply, trashRoot, entriesRoot }
+export { name, inject, apply, trashRoot, entriesRoot, projectKey, rewriteHeaderCwd, readLogHeaderSync }

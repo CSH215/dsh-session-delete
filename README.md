@@ -1,7 +1,6 @@
 # dsh-session-delete
 
-DeepSeek Harness 插件：给每个会话行的「…」菜单加一个**删除会话**动作，并把删掉的会话放进
-磁盘回收站，可随时恢复或彻底删除。
+DeepSeek Harness 会话管理插件：给每个会话行的「…」菜单加两个动作——**删除会话**（进磁盘回收站，可恢复或彻底删除）和**移动到工作区**（把会话迁到另一个工作区，原分组立刻消失）。移除启动和回收站管理归这个插件一并负责。
 
 ## 它解决什么问题
 
@@ -26,6 +25,20 @@ DeepSeek Harness 插件：给每个会话行的「…」菜单加一个**删除�
 顺序不能反：先移动文件再逐出会话，Windows 上会因写句柄占用报 `EPERM`，而且宿主会在
 `session/disposed` 时把 shutdown 记录写回原路径，让刚删掉的目录复活。
 
+删除成功后不再显示居中弹窗，只在窗口底部弹一条约 1.8 秒后自动消失的「删除成功，已移到回收站」提示，没有关闭按钮。
+
+## 移动到工作区
+
+点会话行的「…」→ **移动到工作区…**，在弹窗里选一个目标工作区后点「移动」：
+
+1. 运行中的会话会被拒绝，并提示先停止会话。
+2. 逐出 live 会话并等宿主写完退出记录（同删除）。
+3. 解压日志的第一帧（会话 header），只改写其中的 `cwd` 字段，重新压缩后与其余帧拼回，先写临时文件再原子重命名。
+4. 把整个会话日志目录从 `sessions/<原 projectKey>/<sessionId>/` 移到 `sessions/<目标 projectKey>/<sessionId>/`。
+5. 更新工作区登记表里的 header 与路径，从原工作区摘除，再挂到目标工作区；最后 `ctx.sessions.refresh()` 重拉列表并弹「已移动到「目标工作区」」提示。
+
+投影缓存（`storages/session_projcache`）按 cwd 哈希定位，header 的 `cwd` 改掉后旧缓存自然失效，无需手工搬。任何一步失败都会把日志和 header 还原到原处，并在弹窗里给出错误原文。
+
 ## 回收站
 
 - 目录：`<DSH 安装目录>\session-trash\entries\`（默认跟随 `process.execPath`，因此换盘符安装也不会写死；
@@ -45,6 +58,8 @@ Host 半挂在 `/api/dsh-session-delete`（`kind: 'prefix'`）：
 | --- | --- | --- |
 | GET | `/list` | 列出回收站条目 |
 | POST | `/delete` | `{ sessionId, displayTitle }`，移入回收站 |
+| GET | `/workspaces?sessionId=…` | 列出工作区及该会话是否属于它 |
+| POST | `/move` | `{ sessionId, targetWorkspaceId }`，改 header 并迁目录、挂到目标工作区 |
 | POST | `/restore` | `{ names: string[] }` |
 | POST | `/purge` | `{ names: string[] }` |
 | POST | `/empty` | 清空 |
@@ -96,7 +111,7 @@ target: @local/dsh-session-delete
 ```
 package.json        插件清单：dsh.bundle.patch + dsh.client
 cordis.patch.yml    往 profile 里 insert 一行
-index.js            Host 半：/api/dsh-session-delete 五条路由、文件搬运、工作区摘除
+index.js            Host 半：/api/dsh-session-delete 路由、文件搬运、header 改写与跨工作区迁移
 client.js           浏览器半：菜单项、确认框、回收站图标与主面板
 locale/zh.json      插件列表里的中文名与说明
 locale/en.json      同上，英文

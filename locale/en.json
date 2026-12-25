@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Session delete & recycle bin",
-    "description": "Adds a delete action to every session row menu. Deleted sessions move to an on-disk recycle bin that can be restored or purged from a sidebar panel."
+    "title": "Session manager: delete, recycle bin & workspace move",
+    "description": "Adds Delete and Move to workspace to every session row menu. Deleted sessions go to an on-disk recycle bin that can be restored or purged from a sidebar panel; moving relocates the session log and storage to the target workspace and removes it from the old group immediately."
   }
 }

@@ -24,6 +24,7 @@ window.__ModuleLoader__.load({
 		// ---- i18n -------------------------------------------------------
 		const ZH = {
 			"menu.delete": "删除会话",
+			"menu.move": "移动到工作区…",
 			"dialog.confirm.title": "删除会话",
 			"dialog.confirm.body": "即将把「{title}」移到回收站，之后可以从会话回收站恢复。",
 			"dialog.confirm.hint": "工作区里的这一行会立即消失。",
@@ -33,6 +34,16 @@ window.__ModuleLoader__.load({
 			"dialog.running.body": "如要删除会话，请先停止会话。",
 			"dialog.running.ok": "知道了",
 			"dialog.error.title": "删除失败",
+			"dialog.move.title": "移动会话",
+			"dialog.move.body": "把「{title}」移到哪个工作区？",
+			"dialog.move.ok": "移动",
+			"dialog.move.loading": "正在读取工作区…",
+			"dialog.move.empty": "没有其他工作区可移动，请先新建一个工作区。",
+			"dialog.move.failed": "移动失败",
+			"dialog.move.running": "会话正在进行中，请先停止后再移动。",
+			"dialog.move.stopHint": "请先停止这个会话，再试一次。",
+			"toast.deleted": "删除成功，已移到回收站",
+			"toast.moved": "已移动到「{workspace}」",
 			"dialog.done.title": "已移到回收站",
 			"dialog.done.body": "「{title}」已移入会话回收站。",
 			"trash.panel.title": "会话回收站",
@@ -61,6 +72,7 @@ window.__ModuleLoader__.load({
 		};
 		const EN = {
 			"menu.delete": "Delete session",
+			"menu.move": "Move to workspace…",
 			"dialog.confirm.title": "Delete session",
 			"dialog.confirm.body": "“{title}” will move to the recycle bin and can be restored from there.",
 			"dialog.confirm.hint": "The row disappears from the workspace immediately.",
@@ -70,6 +82,16 @@ window.__ModuleLoader__.load({
 			"dialog.running.body": "Stop the session first, then delete it.",
 			"dialog.running.ok": "Got it",
 			"dialog.error.title": "Delete failed",
+			"dialog.move.title": "Move session",
+			"dialog.move.body": "Move “{title}” to which workspace?",
+			"dialog.move.ok": "Move",
+			"dialog.move.loading": "Loading workspaces…",
+			"dialog.move.empty": "No other workspace is available. Create one first.",
+			"dialog.move.failed": "Move failed",
+			"dialog.move.running": "This session is running; stop it before moving.",
+			"dialog.move.stopHint": "Stop this session first, then try again.",
+			"toast.deleted": "Deleted — moved to the recycle bin",
+			"toast.moved": "Moved to “{workspace}”",
 			"dialog.done.title": "Moved to recycle bin",
 			"dialog.done.body": "“{title}” is now in the session recycle bin.",
 			"trash.panel.title": "Session recycle bin",
@@ -199,6 +221,41 @@ window.__ModuleLoader__.load({
 			};
 		}
 
+		// 删除成功只用一条自动消失的提示条，不再用带关闭按钮的弹窗。
+		function createToastStore() {
+			let state = null;
+			let timer = null;
+			const listeners = new Set();
+			const emit = () => {
+				for (const listener of [...listeners]) {
+					try {
+						listener();
+					} catch {
+						// 单个订阅者异常不影响其他订阅者
+					}
+				}
+			};
+			return {
+				get: () => state,
+				show(message) {
+					if (timer !== null) window.clearTimeout(timer);
+					state = { message, seq: Date.now() + Math.random() };
+					emit();
+					timer = window.setTimeout(() => {
+						timer = null;
+						state = null;
+						emit();
+					}, 1800);
+				},
+				subscribe(listener) {
+					listeners.add(listener);
+					return () => {
+						listeners.delete(listener);
+					};
+				},
+			};
+		}
+
 		// ---- styles -----------------------------------------------------
 		const CSS = `
 .dsd-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.42);padding:24px}
@@ -218,6 +275,16 @@ window.__ModuleLoader__.load({
 .dsd-btn-danger:hover{filter:brightness(1.06);background:var(--dsw-alias-state-error-primary,#d33)}
 .dsd-menu-row{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:var(--dsw-alias-state-error-primary,#d33);font:inherit;font-size:13px;line-height:1.2;padding:8px 12px;border-radius:8px;cursor:pointer;text-align:left}
 .dsd-menu-row:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 12%,transparent)}
+.dsd-menu-row-neutral{color:var(--dsw-alias-label-primary,#222)}
+.dsd-menu-row-neutral:hover{background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.06))}
+.dsd-move-list{display:flex;flex-direction:column;gap:6px;margin:12px 0 4px;max-height:260px;overflow:auto}
+.dsd-move-item{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;font:inherit;padding:9px 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.1));background:transparent;color:var(--dsw-alias-label-primary,#222);cursor:pointer}
+.dsd-move-item:hover{background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.04))}
+.dsd-move-item[aria-checked="true"]{border-color:var(--dsw-alias-brand-primary,#3b6cf6);box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary,#3b6cf6)}
+.dsd-move-name{font-size:13px;font-weight:550}
+.dsd-move-path{font-size:11px;color:var(--dsw-alias-label-tertiary,#888);word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.dsd-toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:2147483001;padding:9px 18px;border-radius:999px;background:var(--dsw-alias-bg-overlay,#1f2328);color:var(--dsw-alias-label-primary,#fff);border:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.14));box-shadow:0 10px 30px rgba(0,0,0,.28);font-size:13px;line-height:1.4;pointer-events:none;white-space:nowrap;animation:dsd-toast-in .16s ease-out}
+@keyframes dsd-toast-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
 .dsd-trash{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111)}
 .dsd-trash-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:22px 26px 14px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08))}
 .dsd-trash-title{margin:0 0 4px;font-size:18px;font-weight:650}
@@ -276,11 +343,23 @@ window.__ModuleLoader__.load({
 		}
 
 		// ---- dialog ------------------------------------------------------
+		function SessionToast(props) {
+			const store = props.store;
+			const state = useSyncExternalStore(store.subscribe, store.get, store.get);
+			if (state === null) return null;
+			return h("div", { key: String(state.seq), className: "dsd-toast", role: "status", "aria-live": "polite", children: state.message });
+		}
+
 		function SessionDeleteDialog(props) {
 			const store = props.store;
 			const t = props.t;
 			const state = useSyncExternalStore(store.subscribe, store.get, store.get);
 			const [busy, setBusy] = useState(false);
+			const [spaces, setSpaces] = useState(null);
+			const [spaceError, setSpaceError] = useState("");
+			const [picked, setPicked] = useState("");
+			const isMove = state !== null && state.kind === "move";
+			const stateSessionId = state !== null ? state.sessionId : "";
 
 			useEffect(() => {
 				if (state === null) return undefined;
@@ -290,6 +369,32 @@ window.__ModuleLoader__.load({
 				window.addEventListener("keydown", onKey);
 				return () => window.removeEventListener("keydown", onKey);
 			}, [state, store]);
+
+			useEffect(() => {
+				if (!isMove) return undefined;
+				let cancelled = false;
+				setSpaces(null);
+				setSpaceError("");
+				setPicked("");
+				callHost("/workspaces?sessionId=" + encodeURIComponent(stateSessionId || "")).then((result) => {
+					if (cancelled) return;
+					if (!result.ok) {
+						setSpaceError(result.data.message || String(result.status));
+						setSpaces([]);
+						return;
+					}
+					const items = (Array.isArray(result.data.items) ? result.data.items : []).filter((item) => item && !item.current);
+					setSpaces(items);
+					if (items.length === 1) setPicked(items[0].id);
+				}).catch((error) => {
+					if (cancelled) return;
+					setSpaceError(error instanceof Error ? error.message : String(error));
+					setSpaces([]);
+				});
+				return () => {
+					cancelled = true;
+				};
+			}, [isMove, stateSessionId]);
 
 			if (state === null) return null;
 
@@ -311,24 +416,48 @@ window.__ModuleLoader__.load({
 					  ]
 					: kind === "done"
 					? [h("p", { key: "b", className: "dsd-dialog-body", children: t("dialog.done.body", { title }) })]
+					: kind === "move"
+					? [
+							h("p", { key: "b", className: "dsd-dialog-body", children: t("dialog.move.body", { title }) }),
+							h("div", { key: "l", className: "dsd-move-list", role: "radiogroup" },
+								spaces === null && spaceError === ""
+									? h("p", { className: "dsd-dialog-hint", children: t("dialog.move.loading") })
+									: spaceError !== ""
+									? h("p", { className: "dsd-dialog-hint", children: spaceError })
+									: spaces.length === 0
+									? h("p", { className: "dsd-dialog-hint", children: t("dialog.move.empty") })
+									: spaces.map((item) =>
+											h("button", {
+												key: String(item.id),
+												type: "button",
+												role: "radio",
+												"aria-checked": picked === item.id ? "true" : "false",
+												className: "dsd-move-item",
+												onClick: () => setPicked(item.id),
+											},
+												h("span", { className: "dsd-move-name", children: item.title || String(item.id) }),
+												h("span", { className: "dsd-move-path", children: item.path || "" }),
+											)),
+							),
+					  ]
 					: [h("p", { key: "b", className: "dsd-dialog-body", children: state.message || "" })];
 
 			let heading;
 			if (kind === "running") {
-				heading = h("p", { className: "dsd-dialog-huge", children: t("dialog.running.title") });
+				heading = h("p", { className: "dsd-dialog-huge", children: state.message || t("dialog.running.title") });
 			} else if (kind === "confirm") {
 				heading = h("h2", { className: "dsd-dialog-title", children: t("dialog.confirm.title") });
 			} else if (kind === "done") {
 				heading = h("h2", { className: "dsd-dialog-title", children: t("dialog.done.title") });
 			} else {
-				heading = h("h2", { className: "dsd-dialog-title", children: t("dialog.error.title") });
+				heading = h("h2", { className: "dsd-dialog-title", children: state.heading || t("dialog.error.title") });
 			}
 
 			const onConfirm = async () => {
 				if (busy) return;
 				setBusy(true);
 				try {
-					await props.onConfirm(state);
+					await props.onConfirm(kind === "move" ? { ...state, targetWorkspaceId: picked } : state);
 				} finally {
 					setBusy(false);
 				}
@@ -352,6 +481,25 @@ window.__ModuleLoader__.load({
 						disabled: busy,
 						onClick: onConfirm,
 						children: t("dialog.confirm.ok"),
+					}),
+				);
+			} else if (kind === "move") {
+				actions.push(
+					h("button", {
+						key: "cancel",
+						type: "button",
+						className: "dsd-btn",
+						disabled: busy,
+						onClick: () => store.close(),
+						children: t("dialog.confirm.cancel"),
+					}),
+					h("button", {
+						key: "ok",
+						type: "button",
+						className: "dsd-btn dsd-btn-primary",
+						disabled: busy || picked === "",
+						onClick: onConfirm,
+						children: t("dialog.move.ok"),
 					}),
 				);
 			} else if (kind === "running") {
@@ -391,7 +539,7 @@ window.__ModuleLoader__.load({
 					heading,
 					kind === "running"
 						? [
-								h("p", { key: "sm", className: "dsd-dialog-hint", style: { fontSize: "13px" }, children: t("dialog.running.body") }),
+								h("p", { key: "sm", className: "dsd-dialog-hint", style: { fontSize: "13px" }, children: state.hint || t("dialog.running.body") }),
 						  ]
 						: body,
 					h("div", { className: "dsd-dialog-actions" }, actions),
@@ -429,12 +577,34 @@ window.__ModuleLoader__.load({
 				store.open({ kind: "confirm", sessionId: props.sessionId, title: props.displayTitle });
 			}, [setMenuOpen, store, props.sessionId, props.displayTitle]);
 
-			return h(
-				"button",
-				{ type: "button", role: "menuitem", className: "dsd-menu-row", onClick },
-				h(TrashIcon, { size: 14 }),
-				h("span", { children: t("menu.delete") }),
+			const onClickMove = useCallback(() => {
+				try {
+					if (typeof setMenuOpen === "function") setMenuOpen(false);
+				} catch {
+					// closing the menu is best effort
+				}
+				store.open({ kind: "move", sessionId: props.sessionId, title: props.displayTitle });
+			}, [setMenuOpen, store, props.sessionId, props.displayTitle]);
+
+			const moveIcon = h("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+				h("path", { d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" }),
+				h("path", { d: "M9 13h6m-2.5-2.5L15 13l-2.5 2.5" }),
 			);
+
+			return [
+				h(
+					"button",
+					{ key: "move", type: "button", role: "menuitem", className: "dsd-menu-row dsd-menu-row-neutral", onClick: onClickMove },
+					moveIcon,
+					h("span", { children: t("menu.move") }),
+				),
+				h(
+					"button",
+					{ key: "delete", type: "button", role: "menuitem", className: "dsd-menu-row", onClick },
+					h(TrashIcon, { size: 14 }),
+					h("span", { children: t("menu.delete") }),
+				),
+			];
 		}
 
 		// ---- recycle bin panel -------------------------------------------
@@ -655,6 +825,7 @@ window.__ModuleLoader__.load({
 
 		function apply(ctx) {
 			const store = createDialogStore();
+			const toast = createToastStore();
 
 			let bound = null;
 			try {
@@ -670,6 +841,37 @@ window.__ModuleLoader__.load({
 			ctx.effect(() => installStyles(), "dsh-session-delete: styles");
 
 			const onConfirm = async (state) => {
+				if (state.kind === "move") {
+					const result = await callHost("/move", {
+						sessionId: state.sessionId,
+						targetWorkspaceId: state.targetWorkspaceId,
+					});
+					if (result.status === 409) {
+						store.open({
+							kind: "running",
+							sessionId: state.sessionId,
+							title: state.title,
+							message: result.data.message || t("dialog.move.running"),
+							hint: t("dialog.move.stopHint"),
+						});
+						return;
+					}
+					if (!result.ok) {
+						store.open({
+							kind: "error",
+							heading: t("dialog.move.failed"),
+							sessionId: state.sessionId,
+							title: state.title,
+							message: result.data.message || t("trash.panel.failed", { message: result.status }),
+						});
+						return;
+					}
+					refreshSessionList(ctx);
+					store.close();
+					const movedTo = result.data.target && result.data.target.title ? result.data.target.title : "";
+					toast.show(t("toast.moved", { workspace: movedTo }));
+					return;
+				}
 				const result = await callHost("/delete", {
 					sessionId: state.sessionId,
 					displayTitle: state.title,
@@ -688,10 +890,8 @@ window.__ModuleLoader__.load({
 					return;
 				}
 				refreshSessionList(ctx);
-				store.open({ kind: "done", sessionId: state.sessionId, title: state.title });
-				window.setTimeout(() => {
-					if (store.get() !== null && store.get().kind === "done") store.close();
-				}, 1600);
+				store.close();
+				toast.show(t("toast.deleted"));
 			};
 
 			// 1. 会话菜单里的「删除会话」
@@ -718,6 +918,19 @@ window.__ModuleLoader__.load({
 						locale: NS,
 					},
 					(slotProps) => h(SessionDeleteDialog, { ...slotProps, store, t, onConfirm }),
+				),
+			);
+
+			// 删除 / 移动成功后只弹一条自动消失的提示，不再显示居中弹窗。
+			ctx.slots.inject("shell.overlay", () =>
+				ctx.slots.register(
+					{
+						name: "shell.overlay",
+						id: "dsh-session-delete.toast",
+						order: 1,
+						locale: NS,
+					},
+					(slotProps) => h(SessionToast, { ...slotProps, store: toast }),
 				),
 			);
 

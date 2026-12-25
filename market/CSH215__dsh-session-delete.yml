@@ -2,6 +2,6 @@ url: https://github.com/CSH215/dsh-session-delete
 name: CSH215/dsh-session-delete
 category: session
 description:
-  en: 'Adds a Delete action to every session row menu that, after a confirmation dialog, moves the session log directory and projection cache into an on-disk recycle bin instead of erasing them, detaches the workspace, archive and pin records, and refuses sessions that are still running; a sidebar panel lists the bin and restores or permanently purges entries.'
-  zh: '为每个会话行的「...」菜单加入「删除」动作，弹窗确认后把会话日志目录与投影缓存移入磁盘回收站而不是直接擦除，同时解除工作区、归档与置顶记录，仍在运行的会话会被拒绝；侧栏「会话回收站」面板可列出条目并恢复或彻底删除。'
+  en: 'Session management for every sidebar row. Delete moves the session log directory and projection cache into an on-disk recycle bin (with a sidebar panel to restore or purge), detaches workspace, archive and pin records, and refuses running sessions; success shows only a short auto-dismissing toast. Move to workspace rewrites the session header cwd, relocates its log directory and storage/projection cache into the target workspace group, attaches it there and removes it from the old group immediately.'
+  zh: '会话管理插件：每个会话行的「...」菜单提供「删除会话」与「移动到工作区」。「删除会话」确认后把会话日志目录与投影缓存移入磁盘回收站（侧栏回收站面板可恢复或彻底删除），同时解除工作区、归档与置顶记录，运行中的会话会被拒绝，成功后只弹一条自动消失的提示；「移动到工作区」会改写会话头部的 cwd，把日志目录与 storage 投影缓存迁入目标工作区分组并挂接，原工作区里的这一行立即消失。'
 icon: https://raw.githubusercontent.com/CSH215/dsh-session-delete/main/assets/icon-180.png
