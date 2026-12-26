@@ -682,8 +682,21 @@ async function handleMove(ctx, payload, locale) {
   const announced = announceRemoval(ctx, sessionId)
   if (announced) await delay(60)
 
+  // Snapshot the registry's view of this session so a rollback can restore the
+  // exact prior state instead of approximating it (raw header cwd is not the
+  // same thing as the canonical sessionPaths entry).
+  const prior = {
+    header: registry.headers instanceof Map ? registry.headers.get(sessionId) : undefined,
+    path: registry.sessionPaths instanceof Map ? registry.sessionPaths.get(sessionId) : undefined,
+    missing: registry.missingSessionPaths instanceof Set ? registry.missingSessionPaths.has(sessionId) : false,
+    invalid: registry.invalidSessionPaths instanceof Map ? registry.invalidSessionPaths.has(sessionId) : false,
+    invalidReason: registry.invalidSessionPaths instanceof Map ? registry.invalidSessionPaths.get(sessionId) : undefined,
+    targetRaw: Array.isArray(target.record && target.record.sessionIds) ? target.record.sessionIds.includes(sessionId) : undefined,
+  }
   let moved = false
   let rewrote = false
+  const detachedMembers = []
+  let attachedTarget = false
   try {
     if (mustRewrite) {
       await rewriteHeaderCwd(logPath, targetPath)
@@ -692,6 +705,10 @@ async function handleMove(ctx, payload, locale) {
     if (path.resolve(logDir).toLowerCase() !== path.resolve(targetDir).toLowerCase()) {
       await moveIfPresent(logDir, targetDir)
       moved = true
+      // A live session writes one last shutdown record while `session/disposed`
+      // runs, which can recreate the directory we just moved away. Leaving that
+      // behind would resurrect a ghost row from the old projectKey bucket.
+      await removeResidual(logDir)
     }
     const newHeader = { ...originalHeader, cwd: targetPath }
     try {
@@ -708,11 +725,13 @@ async function handleMove(ctx, payload, locale) {
       if (workspace.id === target.id) continue
       try {
         await workspace.detachSession(sessionId)
+        detachedMembers.push(workspace)
       } catch {
         // a removed member is fine
       }
     }
     await target.attachSession(sessionId)
+    attachedTarget = true
     try {
       if (typeof registry.unarchiveSession === 'function') await registry.unarchiveSession(sessionId)
     } catch {
@@ -720,21 +739,55 @@ async function handleMove(ctx, payload, locale) {
     }
   } catch (error) {
     // Put the files back exactly where they were so a failed move is not data loss.
+    const rollbackErrors = []
     try {
       if (moved) await moveIfPresent(targetDir, logDir)
-      if (rewrote) await rewriteHeaderCwd(path.join(moved ? logDir : logDir, path.basename(logPath)), originalHeader.cwd)
-      const restored = { ...originalHeader }
-      if (registry.headers !== undefined) registry.headers.set(sessionId, restored)
-      if (registry.sessionPaths !== undefined) {
-        if (originalHeader.cwd !== undefined) registry.sessionPaths.set(sessionId, originalHeader.cwd)
+      if (rewrote) await rewriteHeaderCwd(path.join(logDir, path.basename(logPath)), originalHeader.cwd)
+    } catch (rollbackError) {
+      rollbackErrors.push(`files: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`)
+    }
+    try {
+      if (registry.headers instanceof Map) {
+        if (prior.header !== undefined) registry.headers.set(sessionId, prior.header)
+        else registry.headers.delete(sessionId)
+      }
+      if (registry.sessionPaths instanceof Map) {
+        if (prior.path !== undefined) registry.sessionPaths.set(sessionId, prior.path)
         else registry.sessionPaths.delete(sessionId)
       }
-    } catch {
-      // rollback is best effort; report the original failure below
+      if (registry.missingSessionPaths instanceof Set) {
+        if (prior.missing) registry.missingSessionPaths.add(sessionId)
+        else registry.missingSessionPaths.delete(sessionId)
+      }
+      if (registry.invalidSessionPaths instanceof Map) {
+        if (prior.invalid) registry.invalidSessionPaths.set(sessionId, prior.invalidReason)
+        else registry.invalidSessionPaths.delete(sessionId)
+      }
+    } catch (rollbackError) {
+      rollbackErrors.push(`registry: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`)
+    }
+    for (const workspace of detachedMembers) {
+      try {
+        await workspace.attachSession(sessionId)
+      } catch (rollbackError) {
+        rollbackErrors.push(`workspace ${workspace.id}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`)
+      }
+    }
+    if (attachedTarget && prior.targetRaw === false) {
+      try {
+        await target.detachSession(sessionId)
+      } catch (rollbackError) {
+        rollbackErrors.push(`target ${target.id}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`)
+      }
     }
     return {
       status: 500,
-      body: { ok: false, code: 'move-failed', message: `${dictionary.moveFailed}: ${error instanceof Error ? error.message : String(error)}` },
+      body: {
+        ok: false,
+        code: 'move-failed',
+        message: `${dictionary.moveFailed}: ${error instanceof Error ? error.message : String(error)}`
+          + (rollbackErrors.length > 0 ? `; rollback incomplete: ${rollbackErrors.join('; ')}` : ''),
+      },
     }
   }
   return { status: 200, body: { ok: true, target: { id: target.id, title: targetTitle } } }
@@ -813,4 +866,4 @@ function apply(ctx) {
   }, 'dsh-session-delete: trash root')
 }
 
-export { name, inject, apply, trashRoot, entriesRoot, projectKey, rewriteHeaderCwd, readLogHeaderSync }
+export { name, inject, apply, trashRoot, entriesRoot, projectKey, rewriteHeaderCwd, readLogHeaderSync, handleMove }
