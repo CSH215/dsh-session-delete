@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-session-delete",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "type": "module",
   "description": "Session management for every sidebar row: delete to a recycle bin, restore or purge, and move a session to another workspace with a rewritten header and log directory.",

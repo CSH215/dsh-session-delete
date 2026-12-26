@@ -258,7 +258,7 @@ window.__ModuleLoader__.load({
 
 		// ---- styles -----------------------------------------------------
 		const CSS = `
-.dsd-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.42);padding:24px}
+.dsd-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.58);padding:24px}
 .dsd-dialog{width:min(440px,100%);background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1,#fff));color:var(--dsw-alias-label-primary,#111);border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.1));border-radius:14px;box-shadow:0 24px 64px rgba(0,0,0,.32);padding:22px 24px 18px}
 .dsd-dialog-danger{border-color:var(--dsw-alias-state-error-primary,#d33)}
 .dsd-dialog-title{margin:0 0 10px;font-size:17px;font-weight:600;line-height:1.4}
@@ -269,8 +269,8 @@ window.__ModuleLoader__.load({
 .dsd-btn{appearance:none;border-radius:9px;border:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.12));background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#111);font-size:13px;line-height:1;padding:9px 16px;cursor:pointer;font-family:inherit}
 .dsd-btn:hover{background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.04))}
 .dsd-btn:disabled{opacity:.5;cursor:not-allowed}
-.dsd-btn-primary{background:var(--dsw-alias-brand-primary,#3b6cf6);border-color:transparent;color:#fff}
-.dsd-btn-primary:hover{filter:brightness(1.06);background:var(--dsw-alias-brand-primary,#3b6cf6)}
+.dsd-btn-primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.dsd-btn-primary:hover{filter:none;background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 .dsd-btn-danger{background:var(--dsw-alias-state-error-primary,#d33);border-color:transparent;color:#fff}
 .dsd-btn-danger:hover{filter:brightness(1.06);background:var(--dsw-alias-state-error-primary,#d33)}
 .dsd-menu-row{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:var(--dsw-alias-state-error-primary,#d33);font:inherit;font-size:13px;line-height:1.2;padding:8px 12px;border-radius:8px;cursor:pointer;text-align:left}
@@ -283,6 +283,21 @@ window.__ModuleLoader__.load({
 .dsd-move-item[aria-checked="true"]{border-color:var(--dsw-alias-brand-primary,#3b6cf6);box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary,#3b6cf6)}
 .dsd-move-name{font-size:13px;font-weight:550}
 .dsd-move-path{font-size:11px;color:var(--dsw-alias-label-tertiary,#888);word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+/* 主题的 bg-overlay 带透明度，会和下面的会话文字重叠；移动窗用固定实色底和白字按钮，保证任何主题下都能看清。 */
+.dsd-dialog-move{width:min(500px,100%);background:#fff;color:#111827;border-color:#cbd5e1;box-shadow:0 24px 64px rgba(0,0,0,.45)}
+.dsd-dialog-move .dsd-dialog-title{margin-bottom:12px;font-size:21px;font-weight:700;color:#111827}
+.dsd-dialog-move .dsd-dialog-body{font-size:16px;line-height:1.6;color:#1f2937}
+.dsd-dialog-move .dsd-dialog-hint{font-size:14px;line-height:1.6;color:#4b5563}
+.dsd-dialog-move .dsd-move-list{gap:8px;max-height:340px;margin:14px 0 6px;padding-right:2px}
+.dsd-dialog-move .dsd-move-item{gap:4px;padding:11px 14px;background:#f8fafc;border:1px solid #cbd5e1;color:#111827}
+.dsd-dialog-move .dsd-move-item:hover{background:#eff6ff;border-color:#93c5fd}
+.dsd-dialog-move .dsd-move-item[aria-checked="true"]{background:#eff6ff;border-color:#2563eb;box-shadow:inset 0 0 0 1px #2563eb}
+.dsd-dialog-move .dsd-move-name{font-size:17px;font-weight:650;line-height:1.4;color:#111827}
+.dsd-dialog-move .dsd-move-path{font-size:13px;line-height:1.5;color:#475569}
+.dsd-dialog-move .dsd-btn{font-size:14px;font-weight:600;padding:10px 18px;background:#f3f4f6;border-color:#cbd5e1;color:#111827}
+.dsd-dialog-move .dsd-btn:hover{background:#e5e7eb;color:#111827}
+.dsd-dialog-move .dsd-btn-primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.dsd-dialog-move .dsd-btn-primary:hover{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 .dsd-toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:2147483001;padding:9px 18px;border-radius:999px;background:var(--dsw-alias-bg-overlay,#1f2328);color:var(--dsw-alias-label-primary,#fff);border:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.14));box-shadow:0 10px 30px rgba(0,0,0,.28);font-size:13px;line-height:1.4;pointer-events:none;white-space:nowrap;animation:dsd-toast-in .16s ease-out}
 @keyframes dsd-toast-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
 .dsd-trash{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111)}
@@ -402,7 +417,7 @@ window.__ModuleLoader__.load({
 			const title = state.title || state.sessionId || "";
 
 			const danger = kind === "confirm";
-			const classes = "dsd-dialog" + (danger ? " dsd-dialog-danger" : "");
+			const classes = "dsd-dialog" + (danger ? " dsd-dialog-danger" : "") + (kind === "move" ? " dsd-dialog-move" : "");
 
 			const body =
 				kind === "confirm"
@@ -449,6 +464,8 @@ window.__ModuleLoader__.load({
 				heading = h("h2", { className: "dsd-dialog-title", children: t("dialog.confirm.title") });
 			} else if (kind === "done") {
 				heading = h("h2", { className: "dsd-dialog-title", children: t("dialog.done.title") });
+			} else if (kind === "move") {
+				heading = h("h2", { className: "dsd-dialog-title", children: state.heading || t("dialog.move.title") });
 			} else {
 				heading = h("h2", { className: "dsd-dialog-title", children: state.heading || t("dialog.error.title") });
 			}
